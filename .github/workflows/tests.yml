@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check shell scripts
+        run: bash -n contact-cleaner install.sh uninstall.sh
+
+      - name: Compile Swift Contacts bridge
+        run: |
+          mkdir -p bin
+          swiftc -O native/contacts_bridge.swift -o bin/contacts-bridge -framework Contacts -framework Foundation
+
+      - name: Syntax-check JXA fallback script
+        run: |
+          PYTHONPATH=src python3 - <<'EOF'
+          import os, subprocess, tempfile
+          import contact_cleaner.backend as backend
+          with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+              f.write(backend._JXA_MERGE_SCRIPT)
+              path = f.name
+          try:
+              res = subprocess.run(["osacompile", "-l", "JavaScript", "-o", "/tmp/check.scpt", path], check=False, capture_output=True, text=True)
+              if res.returncode != 0:
+                  raise SystemExit(res.stderr or "osacompile failed")
+          finally:
+              os.unlink(path)
+              if os.path.exists("/tmp/check.scpt"):
+                  os.unlink("/tmp/check.scpt")
+          EOF
+
+      - name: Compile-check Python modules
+        run: python3 -m compileall -q src tests
+
+      - name: Run unit and integration tests (mock data only)
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+
+      - name: Privacy audit (no cloud AI or telemetry)
+        run: |
+          if grep -rnE "openai|anthropic|generativelanguage|googleapis|requests\.|httpx|aiohttp|socket\.|telemetry|analytics" src native; then
+            echo "Unexpected external/cloud/telemetry reference found!" >&2
+            exit 1
+          fi
+          echo "Privacy audit passed."

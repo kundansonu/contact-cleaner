@@ -1,0 +1,172 @@
+{
+  "contacts": [
+    {
+      "id": "mock-001",
+      "first_name": "Alex",
+      "middle_name": "",
+      "last_name": "Rivera",
+      "full_name": "Alex Rivera",
+      "nickname": "",
+      "company": "ABC Ltd",
+      "job_title": "Staff Engineer",
+      "department": "Platform",
+      "phones": [
+        { "label": "mobile", "value": "+91 90000 00001" }
+      ],
+      "emails": [
+        { "label": "work", "value": "Alex@example.com" }
+      ],
+      "addresses": [
+        {
+          "label": "work",
+          "street": "42 Example Road",
+          "city": "Bengaluru",
+          "state": "KA",
+          "postal_code": "560001",
+          "country": "India",
+          "iso_country_code": "IN"
+        }
+      ],
+      "birthday": { "year": 1992, "month": 5, "day": 14 },
+      "note": "Met at macOS developer summit.",
+      "urls": [{ "label": "homepage", "value": "https://example.com/alex" }],
+      "social_profiles": [{ "label": "GitHub", "service": "GitHub", "username": "alex-example", "url": "https://github.com/alex-example" }]
+    },
+    {
+      "id": "mock-002",
+      "first_name": "Alex",
+      "middle_name": "",
+      "last_name": "R",
+      "full_name": "Alex R",
+      "nickname": "AR",
+      "company": "XYZ Ltd",
+      "job_title": "",
+      "department": "",
+      "phones": [
+        { "label": "iPhone", "value": "09000000001" },
+        { "label": "home", "value": "+91 80 2000 0002" }
+      ],
+      "emails": [
+        { "label": "home", "value": "alex@example.com" },
+        { "label": "other", "value": "alex.personal@example.org" }
+      ],
+      "addresses": [],
+      "birthday": null,
+      "note": "Has backup personal email.",
+      "urls": [],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-003",
+      "first_name": "José",
+      "middle_name": "",
+      "last_name": "García",
+      "full_name": "José García",
+      "company": "Solstice Labs",
+      "job_title": "Designer",
+      "phones": [{ "label": "mobile", "value": "+1 (415) 555-0199" }],
+      "emails": [{ "label": "work", "value": "jose@solstice.example" }],
+      "addresses": [],
+      "birthday": { "year": null, "month": 8, "day": 21 },
+      "note": "",
+      "urls": [],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-004",
+      "first_name": "Jose",
+      "middle_name": "",
+      "last_name": "Garcia",
+      "full_name": "Jose Garcia",
+      "company": "Solstice Labs Inc.",
+      "job_title": "Product Designer",
+      "phones": [{ "label": "work", "value": "415-555-0199" }],
+      "emails": [],
+      "addresses": [],
+      "birthday": null,
+      "note": "Prefers afternoon calls.",
+      "urls": [{ "label": "work", "value": "https://solstice.example" }],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-005",
+      "first_name": "Sam",
+      "middle_name": "",
+      "last_name": "Taylor",
+      "full_name": "Sam Taylor",
+      "company": "Acme Health",
+      "job_title": "Operations",
+      "phones": [{ "label": "work", "value": "+91 90000 00099" }],
+      "emails": [{ "label": "work", "value": "sam@acmehealth.example" }],
+      "addresses": [],
+      "birthday": null,
+      "note": "",
+      "urls": [],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-006",
+      "first_name": "Acme",
+      "middle_name": "",
+      "last_name": "Reception",
+      "full_name": "Acme Reception",
+      "company": "Acme Health",
+      "job_title": "Front Desk",
+      "phones": [{ "label": "main", "value": "+91 90000 00099" }],
+      "emails": [{ "label": "work", "value": "desk@acmehealth.example" }],
+      "addresses": [],
+      "birthday": null,
+      "note": "Shared office phone line — NOT necessarily same person as Sam.",
+      "urls": [],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-007",
+      "first_name": "Jordan",
+      "middle_name": "",
+      "last_name": "Lee",
+      "full_name": "Jordan Lee",
+      "company": "Northwind",
+      "job_title": "PM",
+      "phones": [{ "label": "mobile", "value": "+44 20 7946 0958" }],
+      "emails": [],
+      "addresses": [],
+      "birthday": null,
+      "note": "",
+      "urls": [],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-008",
+      "first_name": "Jordan",
+      "middle_name": "",
+      "last_name": "Lee",
+      "full_name": "Jordan Lee - Work",
+      "company": "Northwind",
+      "job_title": "Product Manager",
+      "phones": [],
+      "emails": [{ "label": "work", "value": "jordan@northwind.example" }],
+      "addresses": [],
+      "birthday": null,
+      "note": "",
+      "urls": [],
+      "social_profiles": []
+    },
+    {
+      "id": "mock-009",
+      "first_name": "Unique",
+      "middle_name": "",
+      "last_name": "Person",
+      "full_name": "Unique Person",
+      "company": "Solo Co",
+      "job_title": "Founder",
+      "phones": [{ "label": "mobile", "value": "+1 212 555 0144" }],
+      "emails": [{ "label": "work", "value": "unique@soloco.example" }],
+      "addresses": [],
+      "birthday": null,
+      "note": "",
+      "urls": [],
+      "social_profiles": []
+    }
+  ]
+}

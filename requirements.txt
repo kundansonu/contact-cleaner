@@ -1,0 +1,3 @@
+# Optional but recommended for full libphonenumber country-aware parsing.
+# contact-cleaner falls back to a built-in country-aware parser if offline.
+phonenumbers>=8.13.0

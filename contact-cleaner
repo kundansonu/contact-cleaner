@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve real script location even if invoked via symlink
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+APP_ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+
+if [ -x "$APP_ROOT/.venv/bin/python3" ]; then
+  PY_BIN="$APP_ROOT/.venv/bin/python3"
+else
+  PY_BIN="$(command -v python3)"
+fi
+
+export PYTHONPATH="$APP_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY_BIN" -m contact_cleaner.cli "$@"

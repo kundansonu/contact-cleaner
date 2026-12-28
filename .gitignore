@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Compiled macOS bridge binary & scripts
+bin/
+*.scpt
+*.dSYM/
+
+# Packaging / archives
+*.zip
+*.tar.gz
+
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Personal / runtime data (NEVER commit real contacts, reports, or backups!)
+.local_contact_cleaner/
+*.vcf
+report.json
+report.csv
+merge-report-*.json
+state.json
+config.json
+
+# IDE / editors
+.vscode/
+.idea/
+*.swp
+*.swo
