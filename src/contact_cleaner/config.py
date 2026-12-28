@@ -14,6 +14,23 @@ from .storage import APP_DIR, CONFIG_PATH, ensure_app_dirs, read_json_file, writ
 
 DEFAULT_OLLAMA_ENDPOINT = "http://127.0.0.1:11434"
 DEFAULT_ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+SUPPORTED_AI_PROVIDERS = ("ollama", "gemini", "openai", "anthropic", "openai-compatible")
+
+PROVIDER_DEFAULT_MODELS: dict[str, str] = {
+    "ollama": "",
+    "gemini": "gemini-2.5-flash",
+    "openai": "gpt-4o-mini",
+    "anthropic": "claude-haiku-4-5",
+    "openai-compatible": "",
+}
+
+PROVIDER_API_KEY_ENVS: dict[str, tuple[str, ...]] = {
+    "ollama": (),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY", "CONTACT_CLEANER_API_KEY"),
+    "openai": ("OPENAI_API_KEY", "CONTACT_CLEANER_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_KEY", "CONTACT_CLEANER_API_KEY"),
+    "openai-compatible": ("CONTACT_CLEANER_API_KEY", "OPENAI_API_KEY"),
+}
 
 
 class PrivacyError(ValueError):
@@ -73,8 +90,11 @@ def detect_default_region() -> str:
 
 @dataclass
 class AppConfig:
+    ai_provider: str = "ollama"  # "ollama" (local default) | "gemini" | "openai" | "anthropic" | "openai-compatible"
     ollama_endpoint: str = DEFAULT_OLLAMA_ENDPOINT
     ollama_model: str = ""
+    cloud_model: str = ""
+    cloud_endpoint: str = ""
     default_region: str = ""
     ambiguous_min_score: int = 30
     ambiguous_max_score: int = 89
@@ -86,22 +106,54 @@ class AppConfig:
     def resolved_region(self) -> str:
         return (self.default_region or detect_default_region()).upper()
 
-    def resolved_model(self, override: str | None = None) -> str:
+    def resolved_provider(self, override: str | None = None) -> str:
+        raw = (
+            override
+            or os.environ.get("CONTACT_CLEANER_PROVIDER", "").strip()
+            or self.ai_provider
+            or "ollama"
+        ).strip().lower()
+        if raw not in SUPPORTED_AI_PROVIDERS:
+            raise ValueError(
+                f"Unsupported AI provider '{raw}'. Choose one of: {', '.join(SUPPORTED_AI_PROVIDERS)}."
+            )
+        return raw
+
+    def resolved_model(self, override: str | None = None, provider: str | None = None) -> str:
         if override and override.strip():
             return override.strip()
         env_model = os.environ.get("CONTACT_CLEANER_MODEL", "").strip()
         if env_model:
             return env_model
-        return self.ollama_model.strip()
+        prov = self.resolved_provider(provider)
+        if prov == "ollama":
+            return self.ollama_model.strip()
+        return self.cloud_model.strip() or PROVIDER_DEFAULT_MODELS.get(prov, "")
 
-    def resolved_endpoint(self, override: str | None = None) -> str:
+    def resolved_endpoint(self, override: str | None = None, provider: str | None = None) -> str:
+        prov = self.resolved_provider(provider)
+        if prov == "ollama":
+            raw = (
+                override
+                or os.environ.get("CONTACT_CLEANER_OLLAMA_ENDPOINT", "").strip()
+                or self.ollama_endpoint
+                or DEFAULT_OLLAMA_ENDPOINT
+            )
+            return validate_localhost_endpoint(raw)
         raw = (
             override
-            or os.environ.get("CONTACT_CLEANER_OLLAMA_ENDPOINT", "").strip()
-            or self.ollama_endpoint
-            or DEFAULT_OLLAMA_ENDPOINT
-        )
-        return validate_localhost_endpoint(raw)
+            or os.environ.get("CONTACT_CLEANER_AI_ENDPOINT", "").strip()
+            or self.cloud_endpoint
+            or ""
+        ).strip().rstrip("/")
+        if raw:
+            parsed = urlparse(raw)
+            is_local = (parsed.hostname or "").lower() in DEFAULT_ALLOWED_HOSTS
+            if parsed.scheme != "https" and not (parsed.scheme == "http" and is_local):
+                raise PrivacyError(
+                    f"Remote AI endpoints must use HTTPS (got '{raw}'). Plain HTTP is only allowed for localhost."
+                )
+        return raw
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -110,9 +162,15 @@ class AppConfig:
     def from_dict(cls, data: dict[str, Any]) -> AppConfig:
         defaults = cls()
         endpoint = validate_localhost_endpoint(str(data.get("ollama_endpoint") or defaults.ollama_endpoint))
+        provider = str(data.get("ai_provider") or defaults.ai_provider).strip().lower()
+        if provider not in SUPPORTED_AI_PROVIDERS:
+            provider = "ollama"
         return cls(
+            ai_provider=provider,
             ollama_endpoint=endpoint,
             ollama_model=str(data.get("ollama_model") or ""),
+            cloud_model=str(data.get("cloud_model") or ""),
+            cloud_endpoint=str(data.get("cloud_endpoint") or "").strip().rstrip("/"),
             default_region=str(data.get("default_region") or "").upper(),
             ambiguous_min_score=int(data.get("ambiguous_min_score", defaults.ambiguous_min_score)),
             ambiguous_max_score=int(data.get("ambiguous_max_score", defaults.ambiguous_max_score)),

@@ -49,10 +49,10 @@ jobs:
       - name: Run unit and integration tests (mock data only)
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
 
-      - name: Privacy audit (no cloud AI or telemetry)
+      - name: Privacy audit (no telemetry or third-party HTTP SDKs)
         run: |
-          if grep -rnE "openai|anthropic|generativelanguage|googleapis|requests\.|httpx|aiohttp|socket\.|telemetry|analytics" src native; then
-            echo "Unexpected external/cloud/telemetry reference found!" >&2
+          if grep -rnE "requests\.|httpx|aiohttp|socket\.|telemetry|analytics" src native; then
+            echo "Unexpected telemetry or third-party HTTP SDK reference found!" >&2
             exit 1
           fi
           echo "Privacy audit passed."

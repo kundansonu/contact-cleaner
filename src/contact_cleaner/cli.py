@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import __version__
+from .ai_providers import create_ai_client, find_api_key, is_cloud_provider
 from .backend import ContactsBackendError, resolve_backend
 from .backup import create_backup, list_backups, restore_backup, verify_backup_integrity
 from .config import (
+    PROVIDER_API_KEY_ENVS,
+    SUPPORTED_AI_PROVIDERS,
     AppConfig,
     PrivacyError,
     detect_default_region,
@@ -23,7 +26,7 @@ from .matcher import find_duplicate_pairs, is_ambiguous_pair
 from .merger import apply_conflict_choice, plan_merge
 from .models import Contact, DuplicatePair
 from .normalize import HAS_PHONENUMBERS
-from .ollama_client import LocalOllamaClient, OllamaError, list_models_cli
+from .ollama_client import OllamaError, list_models_cli
 from .reports import load_report, write_reports
 from .storage import (
     APP_DIR,
@@ -128,7 +131,10 @@ def _print_pair(pair: DuplicatePair, index: int, total: int, verbose: bool = Fal
     if pair.ai_assessment:
         ai = pair.ai_assessment
         print()
-        print("Ollama assessment:")
+        if ":" in ai.model and ai.model.split(":", 1)[0] in ("gemini", "openai", "anthropic", "openai-compatible"):
+            print(f"AI assessment ({ai.model}):")
+        else:
+            print("Ollama assessment:")
         print(f"Same person: {ai.label()}")
         print(f"Confidence: {ai.confidence}%")
         print("Reason:")
@@ -194,6 +200,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         use_ai = cfg.ai_enabled_by_default
         explicit_ai = False
 
+    ai_provider = cfg.resolved_provider(args.provider)
     ai_model = ""
     ai_evaluated = 0
     if use_ai:
@@ -203,31 +210,50 @@ def cmd_scan(args: argparse.Namespace) -> int:
         ]
         if ambiguous:
             try:
-                endpoint = cfg.resolved_endpoint(args.endpoint)
-                model = cfg.resolved_model(args.model)
-                client = LocalOllamaClient(
-                    endpoint=endpoint,
+                endpoint = cfg.resolved_endpoint(args.endpoint, provider=ai_provider)
+                model = cfg.resolved_model(args.model, provider=ai_provider)
+                cloud = is_cloud_provider(ai_provider, endpoint)
+                client = create_ai_client(
+                    provider=ai_provider,
                     model=model,
+                    endpoint=endpoint,
                     timeout_seconds=cfg.ollama_timeout_seconds,
                 )
                 ai_model = client.resolve_and_verify_model()
-                print(f"Running local Ollama ({ai_model}) on {len(ambiguous)} ambiguous pair(s)...")
-                for idx, pair in enumerate(ambiguous, start=1):
-                    try:
-                        assessment = client.evaluate_pair(pair.contact_a, pair.contact_b)
-                        pair.ai_assessment = assessment
-                        if pair.match_type != "deterministic":
-                            pair.match_type = "ai-assisted"
-                        ai_evaluated += 1
-                    except OllamaError as exc:
-                        print(f"\nWarning: Ollama evaluation stopped early: {exc}", file=sys.stderr)
-                        break
-                    _progress_bar(idx, len(ambiguous), "AI review")
-            except (PrivacyError, OllamaError) as exc:
+
+                proceed_ai = True
+                if cloud and not args.yes_cloud:
+                    print()
+                    print(f"WARNING: Online AI provider '{ai_provider}' (model: {ai_model}) selected.")
+                    print(
+                        f"Minimal contact fields (name, company, phones, emails, addresses, job title, birthday)\n"
+                        f"for {len(ambiguous)} ambiguous pair(s) will be sent to {ai_provider}.\n"
+                        f"Contact IDs and notes are NOT sent."
+                    )
+                    proceed_ai = _confirm_yes(f"Send {len(ambiguous)} ambiguous pair(s) to {ai_provider}? [y/N] ")
+                    if not proceed_ai:
+                        print("Skipped online AI evaluation. Continuing with deterministic + fuzzy results only.")
+                        ai_model = ""
+
+                if proceed_ai:
+                    label = f"online {ai_provider}" if cloud else "local Ollama"
+                    print(f"Running {label} ({ai_model}) on {len(ambiguous)} ambiguous pair(s)...")
+                    for idx, pair in enumerate(ambiguous, start=1):
+                        try:
+                            assessment = client.evaluate_pair(pair.contact_a, pair.contact_b)
+                            pair.ai_assessment = assessment
+                            if pair.match_type != "deterministic":
+                                pair.match_type = "ai-assisted"
+                            ai_evaluated += 1
+                        except OllamaError as exc:
+                            print(f"\nWarning: AI evaluation stopped early: {exc}", file=sys.stderr)
+                            break
+                        _progress_bar(idx, len(ambiguous), "AI review")
+            except (PrivacyError, OllamaError, ValueError) as exc:
                 if explicit_ai:
                     print(f"Error: {exc}", file=sys.stderr)
                     return 1
-                print(f"Note: Skipping Ollama AI step ({exc})")
+                print(f"Note: Skipping AI step ({exc})")
                 print("Continuing with deterministic + fuzzy results only.")
 
     out_json, out_csv = write_reports(
@@ -237,6 +263,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         icloud_likely=fetch.icloud_likely,
         notes_accessible=fetch.notes_accessible,
         ai_enabled=use_ai and bool(ai_model),
+        ai_provider=ai_provider,
         ai_model=ai_model,
         default_region=region,
         warnings=fetch.warnings,
@@ -872,9 +899,27 @@ def cmd_status(args: argparse.Namespace) -> int:
             print(f"Hint:              {exc.hint}")
     print()
 
-    # Local Ollama check
-    print(f"Ollama endpoint:   {cfg.resolved_endpoint()} (localhost-only)")
-    print(f"Configured model:  {cfg.resolved_model() or '(none)'}")
+    # AI provider check
+    active_provider = cfg.resolved_provider()
+    active_endpoint = cfg.resolved_endpoint(provider=active_provider)
+    active_model = cfg.resolved_model(provider=active_provider)
+    if active_provider == "ollama":
+        print(f"AI provider:       ollama (local, offline-first)")
+        print(f"Ollama endpoint:   {active_endpoint} (localhost-only)")
+        print(f"Configured model:  {active_model or '(none)'}")
+    else:
+        mode_tag = "online opt-in" if is_cloud_provider(active_provider, active_endpoint) else "local"
+        print(f"AI provider:       {active_provider} ({mode_tag})")
+        if active_endpoint:
+            print(f"AI endpoint:       {active_endpoint}")
+        print(f"Configured model:  {active_model or '(none)'}")
+        key, env_name = find_api_key(active_provider)
+        if key:
+            print(f"API key:           configured (via {env_name})")
+        else:
+            expected = ", ".join(PROVIDER_API_KEY_ENVS.get(active_provider, ()))
+            print(f"API key:           not set (export {expected})")
+
     cli_ok, cli_models, cli_err = list_models_cli()
     if cli_ok:
         print(f"Ollama CLI:        available ({len(cli_models)} model(s): {', '.join(cli_models[:6]) or 'none'})")
@@ -915,12 +960,21 @@ def cmd_config(args: argparse.Namespace) -> int:
     cfg = load_config()
     changed = False
 
+    if args.provider is not None:
+        cfg.ai_provider = args.provider
+        changed = True
     if args.model is not None:
-        cfg.ollama_model = args.model.strip()
+        if cfg.ai_provider == "ollama":
+            cfg.ollama_model = args.model.strip()
+        else:
+            cfg.cloud_model = args.model.strip()
         changed = True
     if args.endpoint is not None:
         try:
-            cfg.ollama_endpoint = validate_localhost_endpoint(args.endpoint)
+            if cfg.ai_provider == "ollama":
+                cfg.ollama_endpoint = validate_localhost_endpoint(args.endpoint)
+            else:
+                cfg.cloud_endpoint = cfg.resolved_endpoint(args.endpoint, provider=cfg.ai_provider)
         except PrivacyError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
@@ -953,8 +1007,12 @@ def cmd_config(args: argparse.Namespace) -> int:
         print(f"Saved configuration to {CONFIG_PATH}.")
 
     print("Current configuration:")
+    print(f"  ai_provider:           {cfg.ai_provider}")
     print(f"  ollama_endpoint:       {cfg.ollama_endpoint}")
     print(f"  ollama_model:          {cfg.ollama_model or '(not set)'}")
+    print(f"  cloud_model:           {cfg.cloud_model or '(provider default)'}")
+    if cfg.cloud_endpoint:
+        print(f"  cloud_endpoint:        {cfg.cloud_endpoint}")
     print(f"  default_region:        {cfg.resolved_region()}")
     print(f"  ai_enabled_by_default: {cfg.ai_enabled_by_default}")
     print(f"  min_report_score:      {cfg.min_report_score}")
@@ -973,10 +1031,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_scan = sub.add_parser("scan", help="Scan contacts and generate duplicate report (read-only).")
     ai_grp = p_scan.add_mutually_exclusive_group()
-    ai_grp.add_argument("--ai", action="store_true", help="Require local Ollama evaluation for ambiguous pairs.")
-    ai_grp.add_argument("--no-ai", action="store_true", help="Skip Ollama and use deterministic + fuzzy matching only.")
-    p_scan.add_argument("--model", help="Override Ollama model name for this scan.")
-    p_scan.add_argument("--endpoint", help="Override localhost Ollama endpoint.")
+    ai_grp.add_argument("--ai", action="store_true", help="Require AI evaluation for ambiguous pairs.")
+    ai_grp.add_argument("--no-ai", action="store_true", help="Skip AI and use deterministic + fuzzy matching only.")
+    p_scan.add_argument("--provider", choices=list(SUPPORTED_AI_PROVIDERS), help="AI provider: ollama (local default), gemini, openai, anthropic, or openai-compatible.")
+    p_scan.add_argument("--model", help="Override AI model name for this scan.")
+    p_scan.add_argument("--endpoint", help="Override AI endpoint (localhost-only for ollama; HTTPS for remote).")
+    p_scan.add_argument("--yes-cloud", action="store_true", help="Skip the interactive confirmation prompt when using an online AI provider.")
     p_scan.add_argument("--default-region", help="2-letter ISO country code for local phone parsing (e.g., IN, US).")
     p_scan.add_argument("--mock", help="Use a mock JSON contacts file instead of Apple Contacts.")
     p_scan.set_defaults(func=cmd_scan)
@@ -1010,8 +1070,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_stat.set_defaults(func=cmd_status)
 
     p_cfg = sub.add_parser("config", help="View or update local configuration.")
-    p_cfg.add_argument("--model", help="Set default local Ollama model (e.g., llama3.2:3b, qwen3:8b).")
-    p_cfg.add_argument("--endpoint", help="Set local Ollama endpoint (must be localhost/127.0.0.1/::1).")
+    p_cfg.add_argument("--provider", choices=list(SUPPORTED_AI_PROVIDERS), help="Set default AI provider (default: ollama local).")
+    p_cfg.add_argument("--model", help="Set default model for the active provider (e.g., llama3.2:3b, gemini-2.5-flash, gpt-4o-mini).")
+    p_cfg.add_argument("--endpoint", help="Set AI endpoint (localhost-only for ollama; HTTPS required for remote).")
     p_cfg.add_argument("--default-region", help="Set 2-letter ISO default country code for phone parsing.")
     p_cfg.add_argument("--ambiguous-min", type=int, help="Minimum score for Ollama disambiguation.")
     p_cfg.add_argument("--ambiguous-max", type=int, help="Maximum score for Ollama disambiguation.")

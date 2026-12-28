@@ -4,17 +4,17 @@ A production-ready, privacy-first **local macOS CLI** that detects and safely me
 
 ## Privacy Guarantee
 
-**All contact data stays on your Mac.**
+**Local-first by default — all contact data stays on your Mac unless you explicitly opt in to an online AI provider.**
 
-- Does **NOT** call OpenAI, Gemini, Anthropic, or any cloud AI API.
-- Does **NOT** send data to any external contact-cleaning service.
+- Default AI provider is **local Ollama** (`http://127.0.0.1:11434`, `localhost`, or `::1`). Non-local Ollama endpoints are rejected with a `PrivacyError`, and `HTTP_PROXY` / `HTTPS_PROXY` env vars are bypassed.
+- **Optional Online AI (explicit opt-in only):** You can optionally choose `gemini`, `openai`, `anthropic`, or an `openai-compatible` HTTPS API for ambiguous matches.
+  - Contact data is **never** sent online unless you explicitly pick a cloud provider **and** confirm the prompt (`--yes-cloud` skips the prompt for scripting).
+  - Only minimal fields (`name`, `company`, `phones`, `emails`, `addresses`, `job_title`, `birthday`) of ambiguous pairs are sent — **contact IDs and notes are omitted**.
+  - API keys are read from environment variables only (never saved to disk, reports, URL query strings, or logs).
 - Does **NOT** collect analytics or telemetry.
-- When AI mode is enabled, communicates **only with localhost Ollama** (`http://127.0.0.1:11434`, `localhost`, or `::1`). Non-local endpoints are rejected with a `PrivacyError`.
-- Explicitly bypasses `HTTP_PROXY` / `HTTPS_PROXY` environment variables when talking to Ollama.
 - Never downloads Ollama models automatically.
 - Never automatically merges or deletes contacts without explicit user confirmation.
 - Stores all reports, state, config, and backups under `~/.local_contact_cleaner/` with strict owner-only permissions (`0700` directories, `0600` files).
-- Does not dump raw phone numbers, emails, or notes to general logs.
 
 ## Architecture
 
@@ -68,9 +68,21 @@ export CONTACT_CLEANER_MODEL="llama3.2:3b"
 contact-cleaner config --default-region IN
 
 # 1. Scan Apple Contacts (read-only)
-contact-cleaner scan
-contact-cleaner scan --ai       # Require local Ollama for ambiguous pairs
-contact-cleaner scan --no-ai    # Deterministic + fuzzy matching only
+contact-cleaner scan                 # Uses configured provider (default: local Ollama)
+contact-cleaner scan --no-ai         # Deterministic + fuzzy matching only (100% offline)
+
+# Optional: use an online AI API key for ambiguous pairs (explicit opt-in)
+export GEMINI_API_KEY="your-gemini-key"
+contact-cleaner scan --ai --provider gemini
+# Or OpenAI:
+export OPENAI_API_KEY="your-openai-key"
+contact-cleaner scan --ai --provider openai --model gpt-4o-mini
+# Or Anthropic:
+export ANTHROPIC_API_KEY="your-anthropic-key"
+contact-cleaner scan --ai --provider anthropic
+# Or any OpenAI-compatible HTTPS API (OpenRouter, Groq, DeepSeek, etc.):
+export CONTACT_CLEANER_API_KEY="your-key"
+contact-cleaner scan --ai --provider openai-compatible --endpoint https://openrouter.ai/api/v1 --model openai/gpt-4o-mini
 
 # 2. Interactively review matches (read-only; queues choices for merge)
 contact-cleaner review
@@ -86,13 +98,13 @@ contact-cleaner merge
 
 | Command | Description |
 | --- | --- |
-| `contact-cleaner scan [--ai \| --no-ai] [--model NAME] [--default-region CC] [--mock FILE]` | Read contacts, run multi-stage detection, generate `report.json` and `report.csv`. Never modifies Contacts. |
+| `contact-cleaner scan [--ai \| --no-ai] [--provider NAME] [--model NAME] [--endpoint URL] [--yes-cloud] [--default-region CC] [--mock FILE]` | Read contacts, run multi-stage detection, generate `report.json` and `report.csv`. Never modifies Contacts. |
 | `contact-cleaner review [--min-confidence low\|medium\|high] [--include-resolved]` | Resumable interactive review UI. Queues `[A]` Keep A / `[B]` Keep B / `[M]` Manual target / `[S]` Skip / `[R]` Reject decisions in `state.json`. Never modifies Contacts. |
 | `contact-cleaner merge [--all] [--min-confidence high\|medium\|low] [--dry-run] [--pair ID] [--mock FILE]` | Creates a full vCard backup, warns about iCloud sync, resolves conflicts interactively (or keeps surviving value in `--all` mode), asks for confirmation, and prints/saves a full merge report (`merge-report-YYYY-MM-DD-HHMMSS.json`). |
 | `contact-cleaner backup [--mock FILE]` | Creates a timestamped `.vcf` backup + SHA-256 `.manifest.json` under `~/.local_contact_cleaner/backups/`. |
 | `contact-cleaner restore [--backup FILE] [--dry-run] [--mock FILE]` | Verifies checksum, creates a pre-restore safety backup of current Contacts, and imports the selected `.vcf` backup. |
 | `contact-cleaner status [--mock FILE]` | Displays authorization status, backend info, phone normalizer mode, Ollama status, backup count, and scan summary. |
-| `contact-cleaner config [--model ...] [--endpoint ...] [--default-region ...] [--reset]` | Views or updates `~/.local_contact_cleaner/config.json` (strictly enforces localhost Ollama endpoints). |
+| `contact-cleaner config [--provider ...] [--model ...] [--endpoint ...] [--default-region ...] [--reset]` | Views or updates `~/.local_contact_cleaner/config.json` (defaults to local `ollama`; validates localhost for Ollama and HTTPS for remote APIs). |
 
 ## Safe Testing with Mock Contacts
 

@@ -11,6 +11,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from contact_cleaner.ai_providers import (
+    AIProviderError,
+    AnthropicClient,
+    GeminiClient,
+    OpenAIClient,
+    create_ai_client,
+    is_cloud_provider,
+)
 from contact_cleaner.backend import (
     AppleContactsBackend,
     ContactsBackendError,
@@ -237,6 +245,76 @@ class TestPrivacyAndOllama(unittest.TestCase):
             self.assertEqual(mocked.call_count, 2)
             self.assertEqual(result.same_person, "uncertain")
             self.assertFalse(result.raw_valid)
+
+    def test_cloud_providers_opt_in_and_mocked_requests(self) -> None:
+        a = Contact(id="1", full_name="Alex A", phones=[LabeledValue("mobile", "+1 415 555 0101")], note="SECRET NOTE")
+        b = Contact(id="2", full_name="Alex B", phones=[LabeledValue("home", "+1 415 555 0101")])
+
+        self.assertFalse(is_cloud_provider("ollama"))
+        self.assertTrue(is_cloud_provider("gemini"))
+        self.assertTrue(is_cloud_provider("openai"))
+        self.assertTrue(is_cloud_provider("anthropic"))
+        self.assertFalse(is_cloud_provider("openai-compatible", "http://127.0.0.1:1234/v1"))
+
+        # Gemini uses x-goog-api-key header (NOT query string) and omits notes/IDs
+        gem = create_ai_client("gemini", model="gemini-2.5-flash")
+        self.assertIsInstance(gem, GeminiClient)
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "test-gem-secret"}, clear=False):
+            gem.resolve_and_verify_model()
+        with mock.patch("contact_cleaner.ai_providers._post_json") as post_mock:
+            post_mock.return_value = {
+                "candidates": [{
+                    "content": {
+                        "parts": [{"text": '{"same_person": true, "confidence": 91, "reason": "Same phone."}'}]
+                    }
+                }]
+            }
+            res = gem.evaluate_pair(a, b)
+            self.assertIs(res.same_person, True)
+            self.assertEqual(res.model, "gemini:gemini-2.5-flash")
+            url_called, body_called = post_mock.call_args[0][0], post_mock.call_args[0][1]
+            headers_called = post_mock.call_args[1]["headers"]
+            self.assertNotIn("test-gem-secret", url_called)
+            self.assertEqual(headers_called["x-goog-api-key"], "test-gem-secret")
+            prompt_sent = body_called["contents"][0]["parts"][0]["text"]
+            self.assertNotIn("SECRET NOTE", prompt_sent)
+
+        # OpenAI sends Authorization Bearer header
+        oa = create_ai_client("openai", model="gpt-4o-mini")
+        self.assertIsInstance(oa, OpenAIClient)
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test-oa-secret"}, clear=False):
+            oa.resolve_and_verify_model()
+        with mock.patch("contact_cleaner.ai_providers._post_json") as post_mock:
+            post_mock.return_value = {
+                "choices": [{"message": {"content": '{"same_person": false, "confidence": 85, "reason": "Different."}'}}]
+            }
+            res = oa.evaluate_pair(a, b)
+            self.assertIs(res.same_person, False)
+            self.assertEqual(post_mock.call_args[1]["headers"]["Authorization"], "Bearer test-oa-secret")
+
+        # Anthropic sends x-api-key header
+        ant = create_ai_client("anthropic", model="claude-haiku-4-5")
+        self.assertIsInstance(ant, AnthropicClient)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-ant-secret"}, clear=False):
+            ant.resolve_and_verify_model()
+        with mock.patch("contact_cleaner.ai_providers._post_json") as post_mock:
+            post_mock.return_value = {
+                "content": [{"text": '{"same_person": "uncertain", "confidence": 55, "reason": "Unsure."}'}]
+            }
+            res = ant.evaluate_pair(a, b)
+            self.assertEqual(res.same_person, "uncertain")
+            self.assertEqual(post_mock.call_args[1]["headers"]["x-api-key"], "test-ant-secret")
+
+        # Remote openai-compatible rejects plain http://
+        compat_bad = create_ai_client("openai-compatible", model="x", endpoint="http://remote.example.com/v1")
+        with self.assertRaises(PrivacyError):
+            compat_bad.resolve_and_verify_model()
+
+        # Missing key raises clear AIProviderError
+        gem_nokey = create_ai_client("gemini")
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "CONTACT_CLEANER_API_KEY": ""}, clear=False):
+            with self.assertRaises(AIProviderError):
+                gem_nokey.resolve_and_verify_model()
 
 
 class TestMergeBackupAndReports(unittest.TestCase):
